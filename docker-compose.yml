@@ -1,0 +1,91 @@
+services:
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: kafka-kraft
+    ports:
+      # Host:Container Mapping
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      # K Raft mode configuration
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # Listener configuration
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # Cluster ID for KRaft (must be unique, generated once)
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+
+      # Log configuration
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1 # Exactly-once semantics
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # Performance tuning for development
+      KAFKA_NUM_PARTITIONS: 4
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+    volumes:
+      - ./data/kafka:/tmp/kraft-combined-logs
+    networks:
+      - netflix-analytics
+    healthcheck:
+      test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  spark-master:
+    image: apache/spark:3.5.1
+    container_name: spark-master
+    # Override default spark master process
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+    environment:
+      - SPARK_MODE=master
+      - SPARK_MASTER_WEBUI_PORT=8080
+    ports:
+      - "8080:8080" # Spark Master Web UI
+      - "7077:7077" # Spark Master Port; Custom Spark RPC Protocol
+      - "4040:4040" # Spark Application UI (for jobs, stages, DAGs)
+    volumes:
+      - ./scripts:/opt/spark-apps
+      - ./data:/opt/spark-data
+      - ./output:/opt/spark-output
+    networks:
+      - netflix-analytics
+
+  spark-worker:
+    image: apache/spark:3.5.1
+    container_name: spark-worker
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    environment:
+      - SPARK_WORKER_MEMORY=2G
+      - SPARK_WORKER_CORES=2
+    # Define docker start-up order
+    depends_on:
+      - spark-master
+    volumes:
+      - ./scripts:/opt/spark-apps
+      - ./data:/opt/spark-data
+      - ./output:/opt/spark-output
+    networks:
+      - netflix-analytics
+
+networks:
+  netflix-analytics:
+    driver: bridge
+
+# ----------------------SPARK FLOW -------------------------------
+# 1. Master receives job: "Run /opt/spark-apps/streaming_analytics.py"
+# 2. Master assigns tasks to Worker
+# 3. Worker launches executor
+# 4. Executor reads code from /opt/spark-apps/streaming_analytics.py
+# 5. Executor writes output to /opt/spark-output/results/
+# 6. You see output instantly in ./output/results/

@@ -1,0 +1,27 @@
+# Netflix Games Analytics Platform - Requirements
+
+# Core Data Processing
+pyspark==3.5.0
+kafka-python==2.0.2
+confluent-kafka==2.3.0
+
+# Data Manipulation
+pandas==2.2.0  # Updated for Python 3.13 compatibility
+numpy==1.26.4  # Updated for Python 3.13 compatibility
+pyarrow==17.0.0  # Latest with Python 3.13 wheels
+
+# Visualization & Dashboard
+streamlit==1.31.0  # Updated for Python 3.13 compatibility
+plotly==5.18.0
+matplotlib==3.8.2
+seaborn==0.13.0
+
+# Utilities
+python-dotenv==1.0.0
+faker==22.0.0  # For generating realistic test data
+requests==2.31.0
+
+# Development & Testing
+pytest==7.4.3
+jupyter==1.0.0
+notebook==7.0.6
