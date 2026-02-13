@@ -1,5 +1,5 @@
 """
-Batch processing patterns that Netflix uses for:
+Batch processing patterns to analyze:
 - Daily/Weekly/Monthly aggregations
 - Player behavior segmentation
 - Trend analysis and forecasting
@@ -16,6 +16,7 @@ KEY SPARK CONCEPTS:
 
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
+    date_trunc,weekofyear,year,
     col, count, countDistinct, sum as spark_sum, avg, max, min,
     datediff, current_date, date_sub, window, lag, lead,
     row_number, rank, dense_rank, percent_rank,
@@ -28,16 +29,7 @@ import argparse
 
 
 def create_spark_session():
-    """
-    Create Spark session optimized for batch processing
-    
-    BATCH vs STREAMING:
-    - Batch: Process all data at once, higher latency OK
-    - Can use more aggressive optimizations
-    - Larger shuffle partitions acceptable
-    - Focus on throughput over latency
-    """
-    
+
     spark = SparkSession.builder \
         .appName("Netflix-Games-Analytics-Batch") \
         .master("spark://spark-master:7077") \
@@ -51,35 +43,15 @@ def create_spark_session():
     
     spark.sparkContext.setLogLevel("WARN")
     
-    print("=" * 80)
-    print("SPARK BATCH SESSION INITIALIZED")
-    print("=" * 80)
     print(f"App Name: {spark.sparkContext.appName}")
     print(f"Adaptive Query Execution: {spark.conf.get('spark.sql.adaptive.enabled')}")
     print(f"Skew Join Handling: {spark.conf.get('spark.sql.adaptive.skewJoin.enabled')}")
-    print("=" * 80 + "\n")
     
     return spark
 
 def calculate_dau_mau(spark, data_path, output_path):
-    """
-    Calculate Daily Active Users (DAU) and Monthly Active Users (MAU)
-    
-    NETFLIX ARCHITECTURE:
-    - Reads from RAW EVENT STORE (not aggregated metrics)
-    - Calculates TRUE distinct user counts per day
-    - DAU/MAU ratio indicates engagement stickiness
-    
-    Healthy ratio: 20-30% (users play 6-9 days per month)
-    """
-    
-    print("\nCALCULATING DAU/MAU METRICS...")
-    print("-" * 80)
-    
-    # Read player activity data
     df = spark.read.parquet(data_path)
     
-    # Calculate daily metrics
     daily_metrics = df \
         .withColumn("date", col("event_timestamp").cast("date")) \
         .groupBy("date", "game_id") \
@@ -89,43 +61,22 @@ def calculate_dau_mau(spark, data_path, output_path):
             countDistinct("session_id").alias("daily_sessions")
         )
     
-    # Calculate 30-day rolling MAU
     window_30d = Window.partitionBy("game_id").orderBy("date").rowsBetween(-29, 0)
     
-    # MAU = distinct users in last 30 days
-    # For this calculation, we sum DAU over 30 days as an approximation
-    # In production, you'd calculate exact 30-day distinct users
     metrics_with_mau = daily_metrics \
         .withColumn("mau_30d_approx", spark_sum("dau").over(window_30d)) \
         .withColumn("dau_mau_ratio", 
                    spark_round(col("dau") / col("mau_30d_approx") * 100, 2)) \
         .orderBy("date", "game_id")
     
-    # Write results
     metrics_with_mau.write.mode("overwrite").parquet(output_path)
-    
-    print(f"DAU/MAU metrics calculated")
-    print(f"   Output: {output_path}")
-    print(f"   Sample data:")
-    metrics_with_mau.show(10, truncate=False)
-    print("-" * 80)
     
     return metrics_with_mau
 
 
 def calculate_retention_cohorts(spark, data_path, output_path):
-    """
-    Calculate player retention by cohort
-    
-    COHORT ANALYSIS: Understand if new features improve retention
-    """
-    
-    print("\nCALCULATING RETENTION COHORTS...")
-    print("-" * 80)
-    
     df = spark.read.parquet(data_path)
     
-    # Find first play date for each user (cohort date)
     user_cohort = df \
         .withColumn("activity_date", col("event_timestamp").cast("date")) \
         .withColumn("first_play_date", 
@@ -138,20 +89,16 @@ def calculate_retention_cohorts(spark, data_path, output_path):
         ) \
         .distinct()
     
-    # Calculate days since first play
     user_cohort = user_cohort.withColumn(
         "days_since_first_play",
         datediff(col("activity_date"), col("cohort_date"))
     )
     
-    # Aggregate retention by cohort
     retention = user_cohort \
         .groupBy("game_id", "cohort_date", "days_since_first_play") \
         .agg(countDistinct("user_id").alias("retained_users")) \
         .orderBy("game_id", "cohort_date", "days_since_first_play")
     
-    # Calculate retention percentage
-    # Join with Day 0 counts
     day0_users = retention \
         .filter(col("days_since_first_play") == 0) \
         .select(
@@ -166,36 +113,14 @@ def calculate_retention_cohorts(spark, data_path, output_path):
                    spark_round(col("retained_users") / col("cohort_size") * 100, 2)) \
         .orderBy("cohort_date", "days_since_first_play")
     
-    # Write results
     retention_pct.write.mode("overwrite").parquet(output_path)
-    
-    print(f"Retention cohorts calculated")
-    print(f"   Sample retention curve:")
-    retention_pct.filter(col("cohort_date") == retention_pct.agg(max("cohort_date")).first()[0]).show(10)
-    print("-" * 80)
     
     return retention_pct
 
 
 def segment_players_by_engagement(spark, data_path, output_path):
-    """
-    Segment players into engagement tiers
-    
-    RFM ANALYSIS (Recency, Frequency, Monetary value)
-    Netflix adaptation: Recency, Frequency, Playtime
-    
-    SPARK CONCEPTS:
-    - Percentile calculations
-    - Case statements for bucketing
-    - Multiple aggregations
-    """
-    
-    print("\nSEGMENTING PLAYERS BY ENGAGEMENT...")
-    print("-" * 80)
-    
     df = spark.read.parquet(data_path)
     
-    # Calculate player metrics
     player_metrics = df \
         .groupBy("game_id", "user_id") \
         .agg(
@@ -206,7 +131,6 @@ def segment_players_by_engagement(spark, data_path, output_path):
         .withColumn("days_since_last_activity", 
                    datediff(current_date(), col("last_activity")))
     
-    # ARCHITECTURE NOTE: Case statements compile to efficient predicate logic
     player_segments = player_metrics \
         .withColumn("engagement_tier",
             when(col("days_since_last_activity") <= 1, "Power User")
@@ -220,7 +144,6 @@ def segment_players_by_engagement(spark, data_path, output_path):
             .otherwise("Low")
         )
     
-    # Aggregate by segment
     segment_summary = player_segments \
         .groupBy("game_id", "engagement_tier", "frequency_tier") \
         .agg(
@@ -230,17 +153,10 @@ def segment_players_by_engagement(spark, data_path, output_path):
         ) \
         .orderBy("game_id", "engagement_tier", "frequency_tier")
     
-    # Write detailed player segments
     player_segments.write.mode("overwrite").parquet(output_path)
     
-    # Write summary
     summary_path = output_path.replace("player_segments", "segment_summary")
     segment_summary.write.mode("overwrite").parquet(summary_path)
-    
-    print(f"Player segmentation complete")
-    print(f"   Segment distribution:")
-    segment_summary.show(20, truncate=False)
-    print("-" * 80)
     
     return player_segments
 
@@ -254,18 +170,9 @@ def analyze_level_progression(spark, events_path, output_path):
     SPARK CONCEPTS:
     - Multiple event types in one dataset
     - Funnel analysis with lead/lag
-    - Completion rate calculations
     """
-    
-    print("\nANALYZING LEVEL PROGRESSION...")
-    print("-" * 80)
-    
     # For this demo, we'll generate sample level data from event_data
-    
-    print("   (Note: This would use parsed event_data in production)")
-    print("   Demonstrating Spark SQL patterns for game analytics")
-    
-    # Create sample level events DataFrame
+
     sample_data = [
         ("game_1", 1, 1000, 950, 50, 95.0, 180),
         ("game_1", 2, 950, 800, 150, 84.2, 240),
@@ -286,7 +193,6 @@ def analyze_level_progression(spark, events_path, output_path):
     
     level_stats = spark.createDataFrame(sample_data, schema)
     
-    # WINDOW FUNCTION: Compare difficulty across levels
     window_spec = Window.partitionBy("game_id").orderBy("level_id")
     
     level_analysis = level_stats \
@@ -300,34 +206,14 @@ def analyze_level_progression(spark, events_path, output_path):
             .otherwise("Very Hard")
         )
     
-    # Write results
     level_analysis.write.mode("overwrite").parquet(output_path)
-    
-    print(f"Level progression analyzed")
-    print(f"   Difficulty curve:")
-    level_analysis.show(truncate=False)
-    print("-" * 80)
     
     return level_analysis
 
 def calculate_weekly_trends(spark, data_path, output_path):
-    """
-    Calculate week-over-week growth trends
-    
-    SPARK CONCEPTS:
-    - Date truncation functions
-    - Self-joins for period comparison
-    - Growth rate calculations
-    """
-    
-    print("\nCALCULATING WEEKLY TRENDS...")
-    print("-" * 80)
-    
+
     df = spark.read.parquet(data_path)
-    
-    # Aggregate by week
-    from pyspark.sql.functions import date_trunc, weekofyear, year
-    
+
     weekly_metrics = df \
         .withColumn("week_start", date_trunc("week", col("event_timestamp"))) \
         .groupBy("game_id", "week_start") \
@@ -337,8 +223,6 @@ def calculate_weekly_trends(spark, data_path, output_path):
             countDistinct("session_id").alias("weekly_sessions")
         )
     
-    # Calculate week-over-week growth
-    # LAG FUNCTION: Get previous week's value
     window_spec = Window.partitionBy("game_id").orderBy("week_start")
     
     trends = weekly_metrics \
@@ -358,13 +242,7 @@ def calculate_weekly_trends(spark, data_path, output_path):
                    )) \
         .orderBy("game_id", "week_start")
     
-    # Write results
     trends.write.mode("overwrite").parquet(output_path)
-    
-    print(f"Weekly trends calculated")
-    print(f"   Recent trends:")
-    trends.orderBy(col("week_start").desc()).show(10, truncate=False)
-    print("-" * 80)
     
     return trends
 
