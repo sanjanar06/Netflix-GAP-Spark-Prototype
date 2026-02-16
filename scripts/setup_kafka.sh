@@ -2,7 +2,6 @@
 set -e
 
 echo "Kafka Topic Setup - KRaft Mode"
-echo "=================================================================="
 
 KAFKA_BROKER="localhost:9092"
 
@@ -42,7 +41,6 @@ create_topic "analytics-output" 4 2592000000  # 30 days retention
 create_topic "dlq-events" 2 604800000  # 7 days retention
 
 echo "All topics created successfully!"
-echo "Listing all topics:"
 docker exec kafka-kraft /opt/kafka/bin/kafka-topics.sh --bootstrap-server $KAFKA_BROKER --list
 
 echo "Setup complete! Kafka is ready for event streaming."

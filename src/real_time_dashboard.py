@@ -57,11 +57,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-
-# ============================================================================
-# HELPER FUNCTIONS
-# ============================================================================
-
 @st.cache_data(ttl=30)  # Cache for 30 seconds
 def load_realtime_data():
     """Load real-time metrics from streaming output"""
@@ -107,9 +102,7 @@ def load_batch_analytics(analysis_type):
         return None
 
 
-# ============================================================================
 # DASHBOARD LAYOUT
-# ============================================================================
 
 # Header
 st.markdown('<div class="main-header">🎮 Netflix Games Analytics Platform</div>', 
@@ -140,9 +133,7 @@ if auto_refresh:
     st.rerun()
 
 
-# ============================================================================
 # PAGE 1: REAL-TIME MONITORING
-# ============================================================================
 
 if page == "📊 Real-Time Monitoring":
     st.markdown('<div class="section-header">Real-Time Player Activity</div>', 
@@ -230,9 +221,7 @@ if page == "📊 Real-Time Monitoring":
     st.dataframe(game_summary, use_container_width=True)
 
 
-# ============================================================================
 # PAGE 2: HISTORICAL TRENDS
-# ============================================================================
 
 elif page == "📈 Historical Trends":
     st.markdown('<div class="section-header">Historical Analytics</div>', 
@@ -303,9 +292,7 @@ elif page == "📈 Historical Trends":
         st.plotly_chart(fig_growth, use_container_width=True)
 
 
-# ============================================================================
 # PAGE 3: PLAYER SEGMENTATION
-# ============================================================================
 
 elif page == "👥 Player Segmentation":
     st.markdown('<div class="section-header">Player Segmentation Analysis</div>', 
@@ -368,9 +355,7 @@ elif page == "👥 Player Segmentation":
         st.info("👥 Run player segmentation analysis:\n\n`python scripts/batch_analytics.py --segmentation`")
 
 
-# ============================================================================
 # PAGE 4: GAME PERFORMANCE
-# ============================================================================
 
 elif page == "🎯 Game Performance":
     st.markdown('<div class="section-header">Game Performance & Balancing</div>', 
@@ -443,9 +428,7 @@ elif page == "🎯 Game Performance":
         st.plotly_chart(fig_retention, use_container_width=True)
 
 
-# ============================================================================
 # PAGE 5: SPARK ARCHITECTURE
-# ============================================================================
 
 elif page == "⚙️ Spark Architecture":
     st.markdown('<div class="section-header">Spark Architecture & Monitoring</div>', 
@@ -531,9 +514,7 @@ elif page == "⚙️ Spark Architecture":
         """)
 
 
-# ============================================================================
 # FOOTER
-# ============================================================================
 
 st.markdown("---")
 st.markdown(
