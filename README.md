@@ -17,6 +17,40 @@ This is a **real-time game analytics pipeline** that processes player events usi
 - **Distributed processing**: Spark handles windowed aggregations with exactly-once semantics
 - **Interactive dashboard**: Visualize metrics in real-time
 
+## Netflix Production GAP Architecture
+
+Netflix's production Games Analytics Platform uses a different tech stack optimized for scale:
+
+```mermaid
+graph TB
+    A[Game Clients] -->|Events| B[API Gateway]
+    B -->|Publish| C[Apache Kafka<br/>KRaft Mode]
+    C -->|Stream| D[Apache Flink<br/>Data Mesh]
+    D -->|Transform| E[Apache Iceberg<br/>Data Lake S3]
+    D -->|Index| F[Apache Druid<br/>Real-time Analytics]
+    D -->|Graph| G[Real-Time Distributed Graph<br/>Cassandra]
+    F -->|Query| H[Dashboards & BI]
+    G -->|Query| I[Cross-domain Analytics]
+```
+
+### This Prototype vs Netflix Production
+
+| Component | Netflix Production | This Prototype |
+|-----------|-------------------|----------------|
+| **Stream Processing** | Apache Flink | Apache Spark Structured Streaming |
+| **Data Lake** | Apache Iceberg on S3 | Parquet files (local) |
+| **Real-time Analytics** | Apache Druid | Spark aggregations |
+| **Graph Analytics** | Cassandra distributed graph | Not implemented |
+| **Scale** | Billions of events/day | ~50 events/second |
+| **Latency** | Sub-second | 10-30 seconds |
+
+**Why the differences?**
+- **Flink vs Spark**: Flink has true streaming (event-at-a-time), lower latency. Spark uses micro-batches for easier fault recovery.
+- **Iceberg vs Parquet**: Iceberg adds ACID transactions, schema evolution, time travel on top of Parquet.
+- **Druid**: Pre-aggregated data for instant queries at scale. This prototype recomputes on each query.
+
+**What this prototype teaches**: Core distributed streaming concepts (partitioning, watermarking, state management, checkpointing) that apply to both Spark and Flink.
+
 ## Quick Setup
 
 ```bash
