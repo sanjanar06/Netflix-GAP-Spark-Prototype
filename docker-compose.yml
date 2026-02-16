@@ -55,7 +55,7 @@ services:
       - "7077:7077" # Spark Master Port; Custom Spark RPC Protocol
       - "4040:4040" # Spark Application UI (for jobs, stages, DAGs)
     volumes:
-      - ./scripts:/opt/spark-apps
+      - ./src:/opt/spark-apps
       - ./data:/opt/spark-data
       - ./output:/opt/spark-output
     networks:
@@ -72,7 +72,7 @@ services:
     depends_on:
       - spark-master
     volumes:
-      - ./scripts:/opt/spark-apps
+      - ./src:/opt/spark-apps
       - ./data:/opt/spark-data
       - ./output:/opt/spark-output
     networks:

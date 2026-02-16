@@ -144,7 +144,7 @@ spark-master:
 
 ---
 
-## Issue #6: Kafka Connection Failures from Spark (THE BIG ONE!)
+## Issue #6: Kafka Connection Failures from Spark 
 
 ### **Symptom**
 ```bash
@@ -158,14 +158,14 @@ Kafka connections work in **two steps**:
 
 ```
 Step 1: Bootstrap Connection
-Client connects to: kafka:9092 ✅
+Client connects to: kafka:9092
 
 Step 2: Metadata Response
 Kafka says: "Actually, reconnect to localhost:9092" 
 (from KAFKA_ADVERTISED_LISTENERS)
 
 Step 3: Client Reconnects
-Spark tries: localhost:9092 ❌ FAILS!
+Spark tries: localhost:9092 FAILS!
 ```
 
 **Why it fails**: Inside the Spark container, `localhost` means the Spark container itself, not the Kafka container!
@@ -183,13 +183,13 @@ Spark tries: localhost:9092 ❌ FAILS!
    docker exec kafka-kraft /opt/kafka/bin/kafka-console-consumer.sh \
      --bootstrap-server localhost:9092 \
      --topic game-events --from-beginning --max-messages 3
-   # Output: Successfully read 3 messages ✅
+   # Output: Successfully read 3 messages 
    ```
 
 3. **Verified Docker networking**:
    ```bash
    docker network inspect netflix-games-analytics_netflix-analytics
-   # Output: All containers on same network ✅
+   # Output: All containers on same network 
    ```
 
 4. **Key Insight**: The error said `localhost/127.0.0.1:9092` even though our code used `kafka:9092`!
@@ -213,13 +213,13 @@ environment:
 
 ```
 Step 1: Bootstrap Connection
-Spark connects to: kafka:9092 ✅
+Spark connects to: kafka:9092   
 
 Step 2: Metadata Response
-Kafka says: "Reconnect to kafka:9092" ✅
+Kafka says: "Reconnect to kafka:9092" 
 
 Step 3: Client Reconnects
-Spark connects to: kafka:9092 ✅ SUCCESS!
+Spark connects to: kafka:9092 SUCCESS!
 ```
 
 Docker's internal DNS resolves `kafka` to the Kafka container's IP from within any container on the same network.
@@ -229,10 +229,10 @@ Docker's internal DNS resolves `kafka` to the Kafka container's IP from within a
 
 ### **Important Note**
 This is why different tools worked differently:
-- **Python simulator** (host machine): Uses `localhost:9092` ✅ Works
-- **Bash scripts with docker exec**: Use `kafka:9092` ✅ Works
-- **Spark code**: Uses `kafka:9092` for bootstrap ✅ Works
-- **Kafka advertising**: Was returning `localhost:9092` ❌ Broke reconnection!
+- **Python simulator** (host machine): Uses `localhost:9092` Works
+- **Bash scripts with docker exec**: Use `kafka:9092` Works
+- **Spark code**: Uses `kafka:9092` for bootstrap Works
+- **Kafka advertising**: Was returning `localhost:9092` Broke reconnection!
 
 ---
 
@@ -354,10 +354,10 @@ Expose all necessary ports in `docker-compose.yml` for monitoring:
 
 ### **Healthy Pipeline Indicators**
 
-✅ Processing rate ≥ Input rate (no backlog building up)
-✅ Batch duration < trigger interval (can keep up with data)
-✅ No exceptions in logs
-✅ Watermark advancing (time moving forward)
+- Processing rate ≥ Input rate (no backlog building up)
+- Batch duration < trigger interval (can keep up with data)
+- No exceptions in logs
+- Watermark advancing (time moving forward)
 
 ---
 
@@ -392,18 +392,3 @@ docker network inspect netflix-games-analytics_netflix-analytics
 docker-compose down
 docker-compose up -d
 ```
-
----
-
-## Success!
-
-After all these fixes, the pipeline runs successfully with:
-- ✅ Game simulator publishing ~40 events/second
-- ✅ Spark consuming from Kafka
-- ✅ Two streaming queries running (player activity + game health)
-- ✅ Windowed aggregations with watermarking
-- ✅ Console and Parquet outputs working
-- ✅ Web UI accessible for monitoring
-
-**Total debugging time**: ~2 hours
-**Root cause**: Single configuration line in docker-compose.yml!
